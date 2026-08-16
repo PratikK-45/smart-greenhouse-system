@@ -143,14 +143,6 @@ resolutions/ranges, and fault codes are in `docs/System_Design_Report.docx`.
 | 0x310 | Actuator | Diagnostic | Actuator Heartbeat | Periodic 2 Hz |
 | 0x7E0 | Diagnostic | All (broadcast) | Fault Report | Event |
 
-## Regenerating the reports / diagrams
-
-```bash
-cd docs/scripts
-npm install
-npm run build:all      # diagrams -> System_Design_Report.docx -> Test_Report.docx
-```
-
 ## Documentation
 
 - **`docs/System_Design_Report.docx`** — functional analysis, ECU
