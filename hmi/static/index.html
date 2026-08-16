@@ -1,0 +1,487 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Greenhouse // CAN Diagnostic Console</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600;700&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+  :root{
+    --bg: #10141A;
+    --panel: #171D25;
+    --panel-2: #1D242E;
+    --border: #2A323D;
+    --text: #E7ECF2;
+    --muted: #7F8B9C;
+    --accent: #C0392B;      /* CAN bus red */
+    --accent-dim: #7A2E26;
+    --cyan: #4FB6C7;         /* temperature trace */
+    --amber: #E8A33D;        /* humidity trace / warning */
+    --green: #45B37C;        /* healthy / normal */
+    --red: #E0554A;          /* fault / timeout */
+    --gray-dot: #3C4552;
+    --mono: 'IBM Plex Mono', 'SFMono-Regular', Consolas, monospace;
+    --sans: 'IBM Plex Sans', 'Segoe UI', system-ui, sans-serif;
+  }
+
+  * { box-sizing: border-box; }
+  html, body {
+    margin:0; padding:0; background: var(--bg); color: var(--text);
+    font-family: var(--sans);
+  }
+  body {
+    background-image:
+      radial-gradient(circle at 15% 0%, rgba(192,57,43,0.06), transparent 40%),
+      radial-gradient(circle at 85% 100%, rgba(79,182,199,0.05), transparent 45%);
+  }
+
+  .wrap { max-width: 1240px; margin: 0 auto; padding: 22px 22px 60px; }
+
+  /* ---------- Header ---------- */
+  header {
+    display:flex; justify-content:space-between; align-items:flex-end;
+    border-bottom: 1px solid var(--border); padding-bottom: 16px; margin-bottom: 22px;
+    flex-wrap: wrap; gap: 12px;
+  }
+  .title-block h1 {
+    font-family: var(--mono); font-size: 20px; letter-spacing: 0.06em; margin:0;
+    font-weight: 600; color: var(--text);
+  }
+  .title-block h1 span { color: var(--accent); }
+  .title-block .sub {
+    font-family: var(--mono); font-size: 11.5px; color: var(--muted);
+    letter-spacing: 0.04em; margin-top: 6px;
+  }
+  .mode-pill-wrap { display:flex; align-items:center; gap: 14px; }
+  .uptime { font-family: var(--mono); font-size: 11px; color: var(--muted); text-align:right; }
+  .mode-pill {
+    font-family: var(--mono); font-weight:700; font-size: 13px; letter-spacing: 0.08em;
+    padding: 8px 16px; border-radius: 3px; border: 1px solid var(--border);
+    background: var(--panel-2); color: var(--muted); text-transform: uppercase;
+    transition: all .3s ease;
+  }
+  .mode-pill.normal { color: #0E1A14; background: var(--green); border-color: var(--green); }
+  .mode-pill.safe { color: #241705; background: var(--amber); border-color: var(--amber); animation: pulse-pill 1.4s infinite; }
+  @keyframes pulse-pill { 0%,100%{ opacity:1 } 50%{ opacity:.55 } }
+
+  /* ---------- Grid ---------- */
+  .grid { display:grid; grid-template-columns: repeat(12, 1fr); gap: 16px; }
+  .col-4 { grid-column: span 4; }
+  .col-6 { grid-column: span 6; }
+  .col-8 { grid-column: span 8; }
+  .col-12 { grid-column: span 12; }
+  @media (max-width: 860px) {
+    .col-4, .col-6, .col-8, .col-12 { grid-column: span 12; }
+  }
+
+  .panel {
+    background: var(--panel); border: 1px solid var(--border); border-radius: 6px;
+    padding: 16px 18px;
+  }
+  .panel-label {
+    font-family: var(--mono); font-size: 10.5px; letter-spacing: 0.12em; color: var(--muted);
+    text-transform: uppercase; margin-bottom: 10px; display:flex; justify-content:space-between;
+  }
+
+  /* ---------- Telemetry cards ---------- */
+  .telemetry-value { font-family: var(--mono); font-size: 34px; font-weight: 600; line-height:1; }
+  .telemetry-value .unit { font-size: 15px; color: var(--muted); font-weight: 400; margin-left:4px; }
+  .telemetry-value.cyan { color: var(--cyan); }
+  .telemetry-value.amber { color: var(--amber); }
+  canvas.spark { width:100%; height: 52px; display:block; margin-top: 10px; }
+
+  /* ---------- Actuator cards ---------- */
+  .actuator-row { display:flex; align-items:center; justify-content:space-between; }
+  .actuator-state {
+    font-family: var(--mono); font-size: 20px; font-weight: 700; letter-spacing: 0.04em;
+  }
+  .actuator-state.on, .actuator-state.active { color: var(--green); }
+  .actuator-state.off { color: var(--muted); }
+  .pump-icon {
+    width: 34px; height: 34px; border-radius: 50%; border: 2.5px solid var(--gray-dot);
+    display:flex; align-items:center; justify-content:center; transition: all .3s;
+  }
+  .pump-icon.on { border-color: var(--green); box-shadow: 0 0 12px rgba(69,179,124,0.5); }
+  .pump-icon::after { content:''; width:10px; height:10px; border-radius:50%; background: var(--gray-dot); transition: all .3s; }
+  .pump-icon.on::after { background: var(--green); }
+
+  .fan-bars { display:flex; gap: 5px; align-items:flex-end; height: 34px; }
+  .fan-bars .bar { width: 9px; background: var(--gray-dot); border-radius: 2px; transition: all .3s; }
+  .fan-bars .bar:nth-child(1){ height: 34%; }
+  .fan-bars .bar:nth-child(2){ height: 64%; }
+  .fan-bars .bar:nth-child(3){ height: 100%; }
+  .fan-bars.lit-1 .bar:nth-child(1){ background: var(--cyan); }
+  .fan-bars.lit-2 .bar:nth-child(1), .fan-bars.lit-2 .bar:nth-child(2){ background: var(--cyan); }
+  .fan-bars.lit-3 .bar:nth-child(1), .fan-bars.lit-3 .bar:nth-child(2), .fan-bars.lit-3 .bar:nth-child(3){ background: var(--cyan); }
+
+  /* ---------- Node health ---------- */
+  .node-list { display:flex; flex-direction:column; gap: 10px; }
+  .node-item {
+    display:flex; align-items:center; justify-content:space-between;
+    padding: 9px 12px; background: var(--panel-2); border-radius: 4px; border: 1px solid var(--border);
+  }
+  .node-item .name { font-family: var(--mono); font-size: 12.5px; }
+  .node-status { display:flex; align-items:center; gap:7px; font-family: var(--mono); font-size: 11px; letter-spacing:0.06em; text-transform: uppercase; }
+  .dot { width: 9px; height: 9px; border-radius: 50%; background: var(--gray-dot); flex-shrink:0; }
+  .dot.alive { background: var(--green); box-shadow: 0 0 8px rgba(69,179,124,0.7); animation: blink 1.6s infinite; }
+  .dot.timeout { background: var(--red); box-shadow: 0 0 8px rgba(224,85,74,0.7); }
+  .node-status.alive { color: var(--green); }
+  .node-status.timeout { color: var(--red); }
+  .node-status.unknown { color: var(--muted); }
+  @keyframes blink { 0%,100%{ opacity:1 } 50%{ opacity:.45 } }
+
+  /* ---------- CAN traffic ticker (signature element) ---------- */
+  .ticker-panel { position: relative; overflow: hidden; }
+  .ticker-panel::before {
+    content:''; position:absolute; left:0; right:0; top:0; height:2px;
+    background: linear-gradient(90deg, transparent, var(--accent), transparent);
+    animation: scan 2.6s linear infinite;
+  }
+  @keyframes scan { 0%{ transform: translateX(-100%);} 100%{ transform: translateX(100%);} }
+  .ticker-body {
+    font-family: var(--mono); font-size: 12px; height: 210px; overflow-y: auto;
+    display:flex; flex-direction: column-reverse; gap: 2px; padding-top: 4px;
+  }
+  .frame-row { display:grid; grid-template-columns: 70px 56px 1fr 130px; gap: 10px; padding: 3px 2px; border-bottom: 1px solid rgba(255,255,255,0.03); }
+  .frame-row .fts { color: var(--muted); }
+  .frame-row .fid { color: var(--accent); font-weight:600; }
+  .frame-row .fname { color: var(--text); opacity:.85; }
+  .frame-row .fdata { color: var(--cyan); letter-spacing: 0.06em; text-align:right; }
+  .ticker-body::-webkit-scrollbar { width: 6px; }
+  .ticker-body::-webkit-scrollbar-thumb { background: var(--border); border-radius: 3px; }
+
+  /* ---------- Event log ---------- */
+  .log-body { display:flex; flex-direction: column-reverse; gap: 6px; max-height: 210px; overflow-y:auto; }
+  .log-row { display:flex; gap: 10px; padding: 7px 10px; border-radius: 4px; background: var(--panel-2); border-left: 3px solid var(--gray-dot); font-family: var(--mono); font-size: 12px;}
+  .log-row.WARNING { border-left-color: var(--amber); }
+  .log-row.ERROR { border-left-color: var(--red); }
+  .log-row.INFO { border-left-color: var(--cyan); }
+  .log-row .lvl { font-weight:700; width: 64px; flex-shrink:0; }
+  .log-row.WARNING .lvl { color: var(--amber); }
+  .log-row.ERROR .lvl { color: var(--red); }
+  .log-row.INFO .lvl { color: var(--cyan); }
+  .log-row .lts { color: var(--muted); width: 62px; flex-shrink:0; }
+  .log-row .lnode { color: var(--text); opacity:.7; width: 130px; flex-shrink:0; }
+  .log-body::-webkit-scrollbar { width: 6px; }
+  .log-body::-webkit-scrollbar-thumb { background: var(--border); border-radius: 3px; }
+  .empty-hint { color: var(--muted); font-family: var(--mono); font-size: 12px; padding: 8px 2px; }
+
+  footer { margin-top: 26px; text-align:center; font-family: var(--mono); font-size: 10.5px; color: var(--muted); letter-spacing: 0.05em; }
+
+  /* ---------- Test Console ---------- */
+  .test-console { border-color: var(--accent-dim); }
+  .tc-section { margin-bottom: 16px; }
+  .tc-section-title {
+    font-family: var(--mono); font-size: 11px; color: var(--muted); letter-spacing: 0.06em;
+    text-transform: uppercase; margin-bottom: 10px;
+  }
+  .tc-row { display:flex; gap: 10px; flex-wrap: wrap; }
+  .tc-btn {
+    font-family: var(--mono); font-size: 12.5px; font-weight:600; letter-spacing: 0.02em;
+    padding: 10px 16px; border-radius: 4px; border: 1px solid var(--border);
+    background: var(--panel-2); color: var(--text); cursor: pointer;
+    display:flex; align-items:center; gap:8px; transition: all .15s ease;
+  }
+  .tc-btn:hover { transform: translateY(-1px); filter: brightness(1.15); }
+  .tc-btn:active { transform: translateY(0); }
+  .tc-btn:disabled { opacity: 0.4; cursor: not-allowed; transform:none; }
+  .tc-btn .tc-sub { font-size: 10.5px; color: var(--muted); font-weight: 400; }
+  .tc-btn.amber { border-color: var(--amber); color: var(--amber); }
+  .tc-btn.amber:hover { background: rgba(232,163,61,0.1); }
+  .tc-btn.red { border-color: var(--red); color: var(--red); }
+  .tc-btn.red:hover { background: rgba(224,85,74,0.1); }
+  .tc-btn.green { border-color: var(--green); color: var(--green); }
+  .tc-btn.green:hover { background: rgba(69,179,124,0.1); }
+
+  .tc-node-grid { display:grid; grid-template-columns: repeat(4, 1fr); gap: 10px; }
+  @media (max-width: 860px) { .tc-node-grid { grid-template-columns: repeat(2, 1fr); } }
+  .tc-node-card {
+    background: var(--panel-2); border: 1px solid var(--border); border-radius: 5px;
+    padding: 12px; display:flex; flex-direction:column; gap: 10px;
+  }
+  .tc-node-name { font-family: var(--mono); font-size: 12px; font-weight:600; }
+  .tc-node-status { font-family: var(--mono); font-size: 10.5px; letter-spacing:0.05em; text-transform:uppercase; display:flex; align-items:center; gap:6px; }
+  .tc-node-status.running { color: var(--green); }
+  .tc-node-status.stopped { color: var(--red); }
+  .tc-node-btns { display:flex; gap: 8px; }
+  .tc-node-btns .tc-btn { flex:1; justify-content:center; padding: 8px 10px; font-size: 11.5px; }
+  .tc-hint { font-family: var(--mono); font-size: 11px; color: var(--muted); min-height: 16px; }
+  .tc-hint.flash { color: var(--cyan); }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <header>
+    <div class="title-block">
+      <h1>SMART GREENHOUSE <span>//</span> CAN DIAGNOSTIC CONSOLE</h1>
+      <div class="sub" id="subline">SocketCAN &middot; 4 nodes &middot; connecting&hellip;</div>
+    </div>
+    <div class="mode-pill-wrap">
+      <div class="uptime" id="uptime">UPTIME 00:00:00</div>
+      <div class="mode-pill" id="modePill">--</div>
+    </div>
+  </header>
+
+  <div class="grid">
+
+    <div class="panel col-4">
+      <div class="panel-label"><span>Temperature</span><span>0x100</span></div>
+      <div class="telemetry-value cyan" id="tempVal">-- <span class="unit">&deg;C</span></div>
+      <canvas class="spark" id="tempSpark"></canvas>
+    </div>
+
+    <div class="panel col-4">
+      <div class="panel-label"><span>Humidity</span><span>0x101</span></div>
+      <div class="telemetry-value amber" id="humVal">-- <span class="unit">%</span></div>
+      <canvas class="spark" id="humSpark"></canvas>
+    </div>
+
+    <div class="panel col-4">
+      <div class="panel-label"><span>Actuators</span><span>0x200 / 0x201</span></div>
+      <div class="actuator-row" style="margin-top:6px;">
+        <div>
+          <div style="font-family:var(--mono); font-size:10.5px; color:var(--muted); margin-bottom:6px;">PUMP</div>
+          <div class="actuator-row" style="gap:10px;">
+            <div class="pump-icon" id="pumpIcon"></div>
+            <div class="actuator-state off" id="pumpState">--</div>
+          </div>
+        </div>
+        <div>
+          <div style="font-family:var(--mono); font-size:10.5px; color:var(--muted); margin-bottom:6px; text-align:right;">FAN</div>
+          <div class="actuator-row" style="gap:10px;">
+            <div class="actuator-state off" id="fanState">--</div>
+            <div class="fan-bars" id="fanBars"><div class="bar"></div><div class="bar"></div><div class="bar"></div></div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="panel col-4">
+      <div class="panel-label"><span>Node Health</span><span>Heartbeats</span></div>
+      <div class="node-list">
+        <div class="node-item"><span class="name">Sensor ECU</span><span class="node-status unknown" id="ns-sensor"><span class="dot" id="nd-sensor"></span>--</span></div>
+        <div class="node-item"><span class="name">Controller ECU</span><span class="node-status unknown" id="ns-controller"><span class="dot" id="nd-controller"></span>--</span></div>
+        <div class="node-item"><span class="name">Actuator ECU</span><span class="node-status unknown" id="ns-actuator"><span class="dot" id="nd-actuator"></span>--</span></div>
+      </div>
+    </div>
+
+    <div class="panel col-8 ticker-panel">
+      <div class="panel-label"><span>Live CAN Bus Traffic</span><span id="frameCount">0 frames</span></div>
+      <div class="ticker-body" id="ticker">
+        <div class="empty-hint">Waiting for CAN frames&hellip;</div>
+      </div>
+    </div>
+
+    <div class="panel col-12" style="grid-column: span 12;">
+      <div class="panel-label"><span>Diagnostic Event Log</span><span>Broadcast Fault Reports (0x7E0)</span></div>
+      <div class="log-body" id="eventLog">
+        <div class="empty-hint">No faults reported. System nominal.</div>
+      </div>
+    </div>
+
+    <div class="panel col-12 test-console">
+      <div class="panel-label"><span>Test Console &mdash; Fault &amp; Failure Injection</span><span>Live, affects the running system</span></div>
+
+      <div class="tc-section">
+        <div class="tc-section-title">Sensor Fault Injection</div>
+        <div class="tc-row">
+          <button class="tc-btn amber" data-action="inject" data-kind="temp">Inject Temp Fault <span class="tc-sub">200.0&deg;C</span></button>
+          <button class="tc-btn amber" data-action="inject" data-kind="humidity">Inject Humidity Fault <span class="tc-sub">-10%</span></button>
+        </div>
+      </div>
+
+      <div class="tc-section">
+        <div class="tc-section-title">Node Failure / Recovery</div>
+        <div class="tc-node-grid" id="tcNodeGrid">
+          <!-- populated by JS -->
+        </div>
+      </div>
+      <div class="tc-hint" id="tcHint">&nbsp;</div>
+    </div>
+
+  </div>
+
+  <footer>PROBLEM STATEMENT 2 &middot; DISTRIBUTED SYSTEM OVER SOCKETCAN &middot; READ-ONLY DIAGNOSTIC VIEW</footer>
+</div>
+
+<script>
+const NODE_KEYS = ["sensor","controller","actuator"];
+const NODE_LABEL = {sensor:"Sensor ECU", controller:"Controller ECU", actuator:"Actuator ECU"};
+const TC_NODE_KEYS = ["sensor","controller","actuator","diagnostic"];
+const TC_NODE_LABEL = {sensor:"Sensor ECU", controller:"Controller ECU", actuator:"Actuator ECU", diagnostic:"Diagnostic ECU"};
+let startTime = Date.now();
+let lastFrameKey = "";
+let lastEventKey = "";
+let lastProcState = "";
+
+function tcHint(msg) {
+  const el = document.getElementById("tcHint");
+  el.textContent = msg;
+  el.classList.add("flash");
+  setTimeout(() => el.classList.remove("flash"), 900);
+}
+
+async function postAction(url, okMsg) {
+  try {
+    const res = await fetch(url, { method: "POST" });
+    const data = await res.json();
+    if (data.ok) tcHint(okMsg); else tcHint("Error: " + (data.error || "request failed"));
+  } catch (e) {
+    tcHint("Request failed - is the server reachable?");
+  }
+}
+
+document.querySelectorAll('.tc-btn[data-action="inject"]').forEach(btn => {
+  btn.addEventListener("click", () => {
+    const kind = btn.dataset.kind;
+    postAction(`/api/inject/${kind}`, `Fault armed: ${kind === "temp" ? "Temperature = 200.0 C" : "Humidity = -10 %"} (fires on next sensor cycle)`);
+  });
+});
+
+function renderNodeGrid(processes) {
+  const key = JSON.stringify(processes);
+  if (key === lastProcState) return;
+  lastProcState = key;
+  const grid = document.getElementById("tcNodeGrid");
+  grid.innerHTML = TC_NODE_KEYS.map(k => {
+    const running = processes[k];
+    return `
+      <div class="tc-node-card">
+        <div class="tc-node-name">${TC_NODE_LABEL[k]}</div>
+        <div class="tc-node-status ${running ? "running" : "stopped"}">
+          <span class="dot ${running ? "alive" : "timeout"}"></span>${running ? "RUNNING" : "STOPPED"}
+        </div>
+        <div class="tc-node-btns">
+          <button class="tc-btn red" data-node="${k}" data-act="kill" ${running ? "" : "disabled"}>Kill</button>
+          <button class="tc-btn green" data-node="${k}" data-act="restart" ${running ? "disabled" : ""}>Restart</button>
+        </div>
+      </div>`;
+  }).join("");
+
+  grid.querySelectorAll("button[data-node]").forEach(btn => {
+    btn.addEventListener("click", () => {
+      const node = btn.dataset.node, act = btn.dataset.act;
+      postAction(`/api/node/${node}/${act}`, `${TC_NODE_LABEL[node]} ${act === "kill" ? "killed" : "restarted"} via Test Console`);
+    });
+  });
+}
+
+function drawSpark(canvas, series, color) {
+  const ctx = canvas.getContext("2d");
+  const dpr = window.devicePixelRatio || 1;
+  const w = canvas.clientWidth, h = canvas.clientHeight;
+  canvas.width = w * dpr; canvas.height = h * dpr;
+  ctx.scale(dpr, dpr);
+  ctx.clearRect(0, 0, w, h);
+  if (series.length < 2) return;
+  const vals = series.map(p => p.v).filter(v => v !== null && v !== undefined);
+  if (vals.length < 2) return;
+  const min = Math.min(...vals), max = Math.max(...vals);
+  const pad = (max - min) * 0.15 || 1;
+  const lo = min - pad, hi = max + pad;
+  const stepX = w / (series.length - 1);
+
+  ctx.beginPath();
+  series.forEach((p, i) => {
+    if (p.v === null || p.v === undefined) return;
+    const x = i * stepX;
+    const y = h - ((p.v - lo) / (hi - lo)) * h;
+    if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+  });
+  ctx.strokeStyle = color; ctx.lineWidth = 2; ctx.lineJoin = "round"; ctx.stroke();
+
+  // fill under curve
+  ctx.lineTo(w, h); ctx.lineTo(0, h); ctx.closePath();
+  const grad = ctx.createLinearGradient(0, 0, 0, h);
+  grad.addColorStop(0, color + "33"); grad.addColorStop(1, color + "00");
+  ctx.fillStyle = grad; ctx.fill();
+}
+
+function fmtUptime(sec) {
+  const h = String(Math.floor(sec/3600)).padStart(2,"0");
+  const m = String(Math.floor((sec%3600)/60)).padStart(2,"0");
+  const s = String(Math.floor(sec%60)).padStart(2,"0");
+  return `${h}:${m}:${s}`;
+}
+
+function render(d) {
+  document.getElementById("subline").innerHTML = `SocketCAN &middot; 4 nodes &middot; live`;
+  document.getElementById("uptime").textContent = "UPTIME " + fmtUptime(d.uptime);
+
+  const modePill = document.getElementById("modePill");
+  modePill.textContent = d.mode_name || "--";
+  modePill.className = "mode-pill" + (d.mode_name === "NORMAL" ? " normal" : d.mode_name === "SAFE" ? " safe" : "");
+
+  document.getElementById("tempVal").innerHTML = (d.temp ?? "--") + ' <span class="unit">&deg;C</span>';
+  document.getElementById("humVal").innerHTML = (d.hum ?? "--") + ' <span class="unit">%</span>';
+
+  drawSpark(document.getElementById("tempSpark"), d.history.map(p => ({v: p.temp})), "#4FB6C7");
+  drawSpark(document.getElementById("humSpark"), d.history.map(p => ({v: p.hum})), "#E8A33D");
+
+  const pumpOn = d.pump_name === "ON";
+  document.getElementById("pumpIcon").className = "pump-icon" + (pumpOn ? " on" : "");
+  const pumpStateEl = document.getElementById("pumpState");
+  pumpStateEl.textContent = d.pump_name;
+  pumpStateEl.className = "actuator-state " + (pumpOn ? "on" : "off");
+
+  const fanStateEl = document.getElementById("fanState");
+  fanStateEl.textContent = d.fan_name;
+  fanStateEl.className = "actuator-state " + (d.fan_name && d.fan_name !== "OFF" ? "active" : "off");
+  const fanBars = document.getElementById("fanBars");
+  const litMap = {LOW:1, MED:2, HIGH:3};
+  fanBars.className = "fan-bars" + (litMap[d.fan_name] ? " lit-" + litMap[d.fan_name] : "");
+
+  NODE_KEYS.forEach(k => {
+    const status = d.nodes[k];
+    const statusEl = document.getElementById("ns-" + k);
+    statusEl.className = "node-status " + status;
+    statusEl.innerHTML = `<span class="dot ${status}"></span>${status.toUpperCase()}`;
+  });
+
+  renderNodeGrid(d.processes || {});
+
+  // CAN frame ticker (always refresh - buffer length is capped so a
+  // length-only diff check would freeze once the cap is reached)
+  const framesKey = d.frames.length ? d.frames[d.frames.length - 1].ts + d.frames[d.frames.length - 1].id + d.frames.length : "";
+  if (framesKey !== lastFrameKey) {
+    const ticker = document.getElementById("ticker");
+    ticker.innerHTML = d.frames.length === 0
+      ? '<div class="empty-hint">Waiting for CAN frames&hellip;</div>'
+      : d.frames.slice().reverse().map(f => `
+      <div class="frame-row">
+        <span class="fts">${f.ts}</span>
+        <span class="fid">${f.id}</span>
+        <span class="fname">${f.name}</span>
+        <span class="fdata">${f.data}</span>
+      </div>`).join("");
+    document.getElementById("frameCount").textContent = d.frames.length + " frames (last 25)";
+    lastFrameKey = framesKey;
+  }
+
+  // Event log (same fix - use a content key, not just array length)
+  const eventsKey = d.events.length ? d.events[d.events.length - 1].ts + d.events[d.events.length - 1].message + d.events.length : "";
+  if (eventsKey !== lastEventKey) {
+    const log = document.getElementById("eventLog");
+    if (d.events.length === 0) {
+      log.innerHTML = '<div class="empty-hint">No faults reported. System nominal.</div>';
+    } else {
+      log.innerHTML = d.events.slice().reverse().map(e => `
+        <div class="log-row ${e.level}">
+          <span class="lvl">${e.level}</span>
+          <span class="lts">${e.ts}</span>
+          <span class="lnode">${e.node}</span>
+          <span>${e.message}</span>
+        </div>`).join("");
+    }
+    lastEventKey = eventsKey;
+  }
+}
+
+const es = new EventSource("/stream");
+es.onmessage = (ev) => { try { render(JSON.parse(ev.data)); } catch (e) { console.error(e); } };
+es.onerror = () => { document.getElementById("subline").textContent = "SocketCAN · connection lost — retrying…"; };
+</script>
+</body>
+</html>

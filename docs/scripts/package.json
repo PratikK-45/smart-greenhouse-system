@@ -1,0 +1,14 @@
+{
+  "name": "greenhouse-can-report-scripts",
+  "private": true,
+  "description": "Regenerates docs/System_Design_Report.docx and docs/Test_Report.docx",
+  "scripts": {
+    "build:design": "node build_design_report.js",
+    "build:test": "node build_test_report.js",
+    "build:diagrams": "python3 make_diagrams.py",
+    "build:all": "npm run build:diagrams && npm run build:design && npm run build:test"
+  },
+  "dependencies": {
+    "docx": "^9.6.1"
+  }
+}

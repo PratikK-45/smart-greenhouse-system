@@ -1,0 +1,25 @@
+# Runtime artifacts
+logs/
+*.log
+__pycache__/
+*.pyc
+*.pyo
+.pytest_cache/
+
+# Editors / OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+
+# Python
+venv/
+.venv/
+*.egg-info/
+
+# Node (only used by docs/scripts/build_*.js at report-generation time)
+node_modules/
+
+# Intermediate report-build artifacts (regenerate with docs/scripts/*)
+docs/*.pdf
+docs/page-*.jpg
